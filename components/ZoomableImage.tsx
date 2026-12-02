@@ -36,7 +36,6 @@ export default function ZoomableImage({ src, alt }: Props) {
 
     const clampScale = (s: number) => Math.min(Math.max(s, 1), 5);
 
-    // 1フレームに1回だけGPUで描画更新
     const scheduleRender = (animate = false) => {
       if (animate) {
         if (rafId !== null) {
@@ -45,6 +44,7 @@ export default function ZoomableImage({ src, alt }: Props) {
         }
         img.style.transition = 'transform 0.18s cubic-bezier(0.2, 0, 0, 1)';
         img.style.transform = `translate3d(${x}px, ${y}px, 0) scale(${scale})`;
+        img.style.cursor = scale > 1 ? 'grab' : 'zoom-in';
         return;
       }
 
@@ -77,7 +77,7 @@ export default function ZoomableImage({ src, alt }: Props) {
       }
     };
 
-    // --- スマホ: ネイティブタッチイベント ---
+    // --- スマホ: タッチイベント ---
     const onTouchStart = (e: TouchEvent) => {
       if (e.touches.length === 2) {
         e.preventDefault();
@@ -146,7 +146,6 @@ export default function ZoomableImage({ src, alt }: Props) {
         isDragging = false;
         if (scale <= 1.02) reset();
       } else if (e.touches.length === 1 && scale > 1) {
-        // 2本指から1本指に戻したとき、そのままスムーズにスライド継続
         isDragging = true;
         startX = e.touches[0].clientX - x;
         startY = e.touches[0].clientY - y;
@@ -171,6 +170,7 @@ export default function ZoomableImage({ src, alt }: Props) {
         x = cx - (cx - x) * ratio;
         y = cy - (cy - y) * ratio;
       }
+      img.style.cursor = scale > 1 ? 'grab' : 'zoom-in';
       scheduleRender(false);
     };
 
@@ -225,7 +225,20 @@ export default function ZoomableImage({ src, alt }: Props) {
   return (
     <div
       ref={containerRef}
-      className="fixed inset-0 w-full h-[100dvh] bg-[#222] flex items-center justify-center overflow-hidden touch-none select-none"
+      style={{
+        position: 'fixed',
+        inset: 0,
+        width: '100vw',
+        height: '100dvh',
+        backgroundColor: '#222',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        overflow: 'hidden',
+        touchAction: 'none',
+        userSelect: 'none',
+        WebkitUserSelect: 'none',
+      }}
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
@@ -234,11 +247,16 @@ export default function ZoomableImage({ src, alt }: Props) {
         alt={alt}
         draggable={false}
         style={{
+          maxWidth: '100%',
+          maxHeight: '100%',
+          width: 'auto',
+          height: 'auto',
+          display: 'block',
+          objectFit: 'contain',
           transform: 'translate3d(0px, 0px, 0) scale(1)',
           willChange: 'transform',
           cursor: 'zoom-in',
         }}
-        className="w-full h-full object-contain"
       />
     </div>
   );
