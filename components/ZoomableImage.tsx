@@ -1,16 +1,35 @@
 'use client';
 
-import { useRef, useEffect } from 'react';
+import { useState, useRef, useEffect } from 'react';
 
 type Props = {
-  src: string;
+  images: string[];
   alt: string;
 };
 
-export default function ZoomableImage({ src, alt }: Props) {
+export default function ZoomableImage({ images, alt }: Props) {
+  const [currentIndex, setCurrentIndex] = useState(0);
   const containerRef = useRef<HTMLDivElement>(null);
   const imgRef = useRef<HTMLImageElement>(null);
 
+  const total = images.length;
+  const currentSrc = images[currentIndex] || images[0];
+
+  const goPrev = () => setCurrentIndex((i) => Math.max(0, i - 1));
+  const goNext = () => setCurrentIndex((i) => Math.min(total - 1, i + 1));
+
+  // PC: 左右キーで画像切替
+  useEffect(() => {
+    if (total <= 1) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'ArrowLeft') goPrev();
+      if (e.key === 'ArrowRight') goNext();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [total]);
+
+  // ズーム＆パン＆スワイプ制御（画像切替ごとにズームをリセット）
   useEffect(() => {
     const container = containerRef.current;
     const img = imgRef.current;
@@ -23,6 +42,11 @@ export default function ZoomableImage({ src, alt }: Props) {
     let startX = 0;
     let startY = 0;
 
+    // 1本指スワイプ切替用
+    let swipeStartX = 0;
+    let swipeStartY = 0;
+    let isSwiping = false;
+
     // ピンチ用
     let pinchDist = 0;
     let pinchStartScale = 1;
@@ -33,6 +57,11 @@ export default function ZoomableImage({ src, alt }: Props) {
 
     let lastTap = 0;
     let rafId: number | null = null;
+
+    // 初期状態にリセット
+    img.style.transition = 'none';
+    img.style.transform = 'translate3d(0px, 0px, 0) scale(1)';
+    img.style.cursor = 'zoom-in';
 
     const clampScale = (s: number) => Math.min(Math.max(s, 1), 5);
 
@@ -77,11 +106,17 @@ export default function ZoomableImage({ src, alt }: Props) {
       }
     };
 
+    const isButtonTarget = (target: EventTarget | null) =>
+      target instanceof HTMLElement && Boolean(target.closest('button'));
+
     // --- スマホ: タッチイベント ---
     const onTouchStart = (e: TouchEvent) => {
+      if (isButtonTarget(e.target)) return;
+
       if (e.touches.length === 2) {
         e.preventDefault();
         isDragging = false;
+        isSwiping = false;
         const t1 = e.touches[0];
         const t2 = e.touches[1];
         pinchDist = Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -95,16 +130,22 @@ export default function ZoomableImage({ src, alt }: Props) {
         const now = Date.now();
         if (now - lastTap < 280) {
           e.preventDefault();
+          isSwiping = false;
           toggleZoom(e.touches[0].clientX, e.touches[0].clientY);
           lastTap = 0;
           return;
         }
         lastTap = now;
 
-        if (scale > 1) {
+        if (scale > 1.02) {
           isDragging = true;
+          isSwiping = false;
           startX = e.touches[0].clientX - x;
           startY = e.touches[0].clientY - y;
+        } else if (total > 1) {
+          isSwiping = true;
+          swipeStartX = e.touches[0].clientX;
+          swipeStartY = e.touches[0].clientY;
         }
       }
     };
@@ -132,7 +173,7 @@ export default function ZoomableImage({ src, alt }: Props) {
           y = curMidY - (pinchMidY - pinchStartY) * ratio;
         }
         scheduleRender(false);
-      } else if (e.touches.length === 1 && isDragging && scale > 1) {
+      } else if (e.touches.length === 1 && isDragging && scale > 1.02) {
         e.preventDefault();
         x = e.touches[0].clientX - startX;
         y = e.touches[0].clientY - startY;
@@ -141,11 +182,24 @@ export default function ZoomableImage({ src, alt }: Props) {
     };
 
     const onTouchEnd = (e: TouchEvent) => {
+      if (isSwiping && e.changedTouches.length === 1 && scale <= 1.02) {
+        const dx = e.changedTouches[0].clientX - swipeStartX;
+        const dy = e.changedTouches[0].clientY - swipeStartY;
+        if (Math.abs(dx) > 50 && Math.abs(dx) > Math.abs(dy) * 1.2) {
+          if (dx < 0) {
+            setCurrentIndex((i) => Math.min(total - 1, i + 1));
+          } else {
+            setCurrentIndex((i) => Math.max(0, i - 1));
+          }
+        }
+      }
+      isSwiping = false;
+
       if (e.touches.length < 2) pinchDist = 0;
       if (e.touches.length === 0) {
         isDragging = false;
         if (scale <= 1.02) reset();
-      } else if (e.touches.length === 1 && scale > 1) {
+      } else if (e.touches.length === 1 && scale > 1.02) {
         isDragging = true;
         startX = e.touches[0].clientX - x;
         startY = e.touches[0].clientY - y;
@@ -175,7 +229,7 @@ export default function ZoomableImage({ src, alt }: Props) {
     };
 
     const onMouseDown = (e: MouseEvent) => {
-      if (scale <= 1) return;
+      if (isButtonTarget(e.target) || scale <= 1) return;
       e.preventDefault();
       isDragging = true;
       startX = e.clientX - x;
@@ -197,6 +251,7 @@ export default function ZoomableImage({ src, alt }: Props) {
     };
 
     const onDblClick = (e: MouseEvent) => {
+      if (isButtonTarget(e.target)) return;
       toggleZoom(e.clientX, e.clientY);
     };
 
@@ -220,7 +275,27 @@ export default function ZoomableImage({ src, alt }: Props) {
       window.removeEventListener('mouseup', onMouseUp);
       container.removeEventListener('dblclick', onDblClick);
     };
-  }, []);
+  }, [currentIndex, total]);
+
+  const navBtnStyle: React.CSSProperties = {
+    position: 'fixed',
+    top: '50%',
+    transform: 'translateY(-50%)',
+    width: '40px',
+    height: '40px',
+    borderRadius: '9999px',
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    color: '#fff',
+    border: '1px solid rgba(255, 255, 255, 0.25)',
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    fontSize: '22px',
+    fontWeight: 'bold',
+    cursor: 'pointer',
+    zIndex: 60,
+    backdropFilter: 'blur(6px)',
+  };
 
   return (
     <div
@@ -243,8 +318,9 @@ export default function ZoomableImage({ src, alt }: Props) {
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
         ref={imgRef}
-        src={src}
-        alt={alt}
+        key={currentSrc}
+        src={currentSrc}
+        alt={`${alt} ${total > 1 ? `(${currentIndex + 1}/${total})` : ''}`}
         draggable={false}
         style={{
           maxWidth: '100%',
@@ -258,6 +334,53 @@ export default function ZoomableImage({ src, alt }: Props) {
           cursor: 'zoom-in',
         }}
       />
+
+      {total > 1 && (
+        <>
+          {currentIndex > 0 && (
+            <button
+              type="button"
+              onClick={goPrev}
+              aria-label="前の画像"
+              style={{ ...navBtnStyle, left: '12px' }}
+            >
+              ‹
+            </button>
+          )}
+
+          {currentIndex < total - 1 && (
+            <button
+              type="button"
+              onClick={goNext}
+              aria-label="次の画像"
+              style={{ ...navBtnStyle, right: '12px' }}
+            >
+              ›
+            </button>
+          )}
+
+          <div
+            style={{
+              position: 'fixed',
+              bottom: '16px',
+              left: '50%',
+              transform: 'translateX(-50%)',
+              backgroundColor: 'rgba(0, 0, 0, 0.6)',
+              color: '#fff',
+              padding: '4px 12px',
+              borderRadius: '9999px',
+              fontSize: '12px',
+              fontFamily: 'monospace',
+              border: '1px solid rgba(255, 255, 255, 0.2)',
+              backdropFilter: 'blur(6px)',
+              zIndex: 60,
+              pointerEvents: 'none',
+            }}
+          >
+            {currentIndex + 1} / {total}
+          </div>
+        </>
+      )}
     </div>
   );
 }
