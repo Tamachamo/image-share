@@ -16,7 +16,7 @@ export async function POST(req: NextRequest) {
   try {
     const data = await req.json();
     const shortId = Math.random().toString(36).substring(2, 8);
-    
+
     const S3 = new S3Client({
       region: 'auto',
       endpoint: `https://${process.env.CLOUDFLARE_ACCOUNT_ID}.r2.cloudflarestorage.com`,
@@ -26,6 +26,19 @@ export async function POST(req: NextRequest) {
       },
     });
 
+    // 複数枚のまとめ（アルバム）を保存
+    if (Array.isArray(data.imageIds) && data.imageIds.length > 0) {
+      const manifest = JSON.stringify({ type: 'album', ids: data.imageIds });
+      await S3.send(new PutObjectCommand({
+        Bucket: process.env.R2_BUCKET_NAME!,
+        Key: shortId,
+        Body: new TextEncoder().encode(manifest),
+        ContentType: 'application/json',
+      }));
+      return NextResponse.json({ shortId });
+    }
+
+    // 単体画像を保存
     const fileData = base64ToUint8Array(data.base64);
 
     await S3.send(new PutObjectCommand({
